@@ -26,7 +26,9 @@ A personal diabetes data analysis platform that combines CGM, pump, and activity
 /
 ├── CLAUDE.md
 ├── docker-compose.yml        # local dev stack
+├── deploy/                   # the app's production config: app.Dockerfile, compose project "bgconnect", .env.example, app.caddy
 ├── docs/                     # full project documentation
+│   └── worklog/              # one file per working session; latest says where to resume
 ├── backend/
 │   ├── main.py               # FastAPI entry point
 │   ├── connectors/           # data source connectors
@@ -50,6 +52,9 @@ Backend reads from `.env` in the `backend/` directory:
 ```
 NIGHTSCOUT_URL=https://nightscout.bgconnect.io
 NIGHTSCOUT_API_SECRET=<secret>
+APP_PASSWORD=<login password>        # single-user login (ADR-008)
+SESSION_SECRET=<long random string>  # signs the session cookie
+COOKIE_SECURE=false                  # local http only; leave unset in production
 ```
 
 Never commit `.env` files.
@@ -139,8 +144,18 @@ See `docs/` for full documentation:
 ## Current Status
 
 Infrastructure is complete and running:
-- Nightscout at `nightscout.bgconnect.io` with live CGM and pump data
+- Nightscout at `nightscout.bgconnect.io` with live CGM and pump data. Nightscout is the personal health-data hub; its stack (Nightscout, MongoDB, tconnectsync) is configured in its own repo, `~/Developer/nightscout`, deployed to `/root/nightscout`. BGConnect reads it only through the REST API.
 - tconnectsync syncing Tandem Source → Nightscout every 5 minutes
 - Dexcom Share bridge syncing G7 CGM data automatically
 
-Currently at: **Milestone 1.1 — Project Setup**
+- The app's production config lives in `deploy/` (its own compose project, run from `/root/bgconnect` with its own `.env`); deploys are manual
+- Caddy runs on the Droplet host, shared by all apps; each app keeps its site file in its own repo (shared config: `~/Developer/droplet`)
+- Pump data in Nightscout is complete from Dec 8, 2025 (backfilled Nov 14, 2026)
+
+- Droplet OS updated and rebooted Dec 5, 2026 (kernel 6.8.0-155, Docker 29.10.1)
+
+Milestones 1.1–1.5 are complete. Current priorities are listed at the top of `docs/05_development_roadmap.md`:
+- the modeling pipeline walkthrough (`backend/pipeline/`)
+- alongside it, Milestone 1.7: single-user hosting on `app.bgconnect.io` with an annotation form. Design is settled (ADR-008: backend-checked password, $6 Droplet, SQLite annotations). The form (`#/log`), login and production image (`deploy/app.Dockerfile`) are built and tested locally; the `deploy/` config (drafted) needs a review, then the first deploy.
+
+See the latest file in `docs/worklog/` for where to resume.

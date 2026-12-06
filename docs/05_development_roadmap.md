@@ -1,6 +1,32 @@
 # Development Roadmap
 
-*BGConnect | Version 1.5 | March 2026*
+*BGConnect | Version 1.6 | December 2026*
+
+## Current Priorities (set Dec 5, 2026)
+
+The aim is an advisory tool for the user's own diabetes management: real ISF, carb ratio and basal by time of day, the effect of context such as site location, exercise and sleep, and which pump profile to activate.
+
+1. **Cleanup.**
+   - ✓ Deleted `backend/data/`, the local health-data cache that broke ADR-002 (Dec 5).
+   - ✓ Droplet maintenance: updates and reboot, old backups with secrets deleted (Dec 5).
+2. **Finish the modeling pipeline walkthrough, steps 2–6.**
+   - Includes the ADR-002 rework so nothing writes to disk.
+   - Open data questions: Site Change vs cartridge fills, and where carbs live.
+   - See `06_modeling_pipeline.md` and the latest `worklog/` entry.
+3. **Personal hosting and annotations (Milestone 1.7), alongside 2.**
+   - Site location can only be logged as it happens, from a phone. Every unlogged site change is lost for the site-location analysis, so this runs in parallel rather than after.
+   - ✓ Design choices settled (Dec 6, ADR-008).
+   - ✓ Annotation form and single-user login built and tested locally (Dec 6).
+   - ✓ Production image built and tested locally (Dec 6).
+   - ✓ Host-Caddy cutover done by the GeoSports migration work (Dec 6), so nothing blocks the first deploy.
+   - ✓ `deploy/` is now app-only: the Nightscout stack moved to its own repo (`~/Developer/nightscout`); the app's compose project, `.env.example` and `app.caddy` are drafted (Dec 6).
+   - Next: review the draft, then the first deploy.
+4. **Modeling.**
+   - First, a forecaster that beats persistence.
+   - Then settings estimation that accounts for Control-IQ feedback, and the profile recommendation.
+   - The LLM layer comes last.
+
+Later: multi-user (Phase 2), the database on the Droplet (ADR-002 option 3), and Garmin history before Jun 1.
 
 ## ✓ Pre-Development: Infrastructure Setup — COMPLETE
 
@@ -15,6 +41,24 @@
 - ✓ Deployed tconnectsync — pump data confirmed flowing (486 events synced on first run, polling every 5 minutes)
 - ✓ Deployed Caddy reverse proxy with automatic SSL certificate for nightscout.bgconnect.io
 - ✓ Verified Nightscout accessible at https://nightscout.bgconnect.io with live CGM and pump data
+
+### Infrastructure Maintenance — Nov 14, 2026
+
+See `docs/worklog/2026-11-14.md` for details.
+
+- ✓ Pump data backfilled from Tandem Source:
+  - Dec 8, 2025 → Feb 21, 2026 (pump CGM included, since Share wasn't set up yet)
+  - Oct 1–29, 2026 (tconnectsync outage)
+  - Every day since starting the Tandem now has pump data and CGM.
+- ✓ tconnectsync `PROFILES` feature re-enabled. Settings history before this date is incomplete, and the user has accepted that.
+- ✓ Production config moved into the repo (`deploy/`):
+  - images pinned by digest
+  - secrets in a gitignored `.env` on the Droplet
+- [ ] Data alerting: notify when Share or pump data goes stale (moved to Milestone 1.7)
+- [ ] Auto-deploy from `deploy/` to the Droplet (moved to Milestone 1.7; manual until then: `scp` + `docker compose up -d`)
+- ✓ Droplet OS updates and reboot (Dec 5: 95 packages, kernel 6.8.0-155, Docker 29.10.1; all services came back on their own)
+- ✓ Deleted old Droplet compose backups that contained inline secrets (Dec 5)
+- [ ] Backups: deprioritised, since nearly all data can be re-pulled from Tandem/Dexcom. Revisit once Nightscout holds manual annotations.
 
 ---
 
@@ -92,9 +136,37 @@ Deferred to Milestone 1.6:
 - [ ] Site change markers on the timeline
 - [ ] Manual annotation entry form (category, value, notes, timestamp)
 - [ ] Time-in-range summary (by day, week, month)
+- [ ] Aggregate metrics (e.g. TIR) by day of the week — identify patterns like "Mondays tend to be worse"
 - [ ] Segment BG data by site location — compare mean BG and TIR across locations
 - [ ] Basic correlation view: select two variables (including Garmin activity variables), see scatter plot
 - [ ] Export data to CSV
+
+The annotation form and site change markers are pulled forward into Milestone 1.7.
+
+### Milestone 1.7 — Personal Hosting + Annotations (single user)
+
+*Added Dec 5, 2026. Runs alongside the pipeline walkthrough.*
+
+Goal: the app at `app.bgconnect.io`, usable from a phone by the user alone, so site location and other annotations can be logged as they happen.
+
+**Design decisions (Dec 6, 2026; see ADR-008):**
+- Login: one password checked by the backend, held in `.env` on the Droplet. A successful login sets a long-lived signed cookie. Rate-limit the login route.
+- Droplet: stay on the $6 plan with no swap for now, and watch memory after the app is deployed. Resize or add swap only if it gets tight.
+- Annotations: the existing SQLite storage (`backend/db/`), as a file on a persistent Docker volume on the Droplet. Site-location entries are matched to pump Site Change events by timestamp at analysis time.
+- Hosting (updated Dec 6, with the GeoSports domain migration): Caddy now runs on the host and is shared by every app (cutover completed Dec 6). The backend serves the built frontend itself on `127.0.0.1:5001`, and the host Caddy reverse-proxies `app.bgconnect.io` to it. See the ADR-008 update.
+
+- ✓ Manual annotation entry form, mobile-friendly (category, value, notes, timestamp), site location first (Dec 6, `#/log`; tested locally)
+- [ ] Site change markers on the timeline
+- ✓ Production build: a two-stage backend image (stage 1 builds the Vite frontend; FastAPI serves it at `/` next to `/api`), with no source mount and no `--reload` (Dec 6, `deploy/app.Dockerfile`; built and tested locally)
+- ✓ Single-user login: backend-checked password, signed long-lived cookie, rate-limited login route (no accounts or registration; multi-user stays in Phase 2) (Dec 6; tested locally)
+- [ ] Annotations SQLite file on a persistent Droplet volume
+- [ ] App compose project in `deploy/docker-compose.yml` (project `bgconnect`, run from `/root/bgconnect`, own `.env`), publishing `127.0.0.1:5001` only, annotations on the `bgconnect_annotations-data` volume. Drafted Dec 6; not deployed.
+- ✓ `deploy/app.caddy` (`app.bgconnect.io` → `localhost:5001`) added Dec 6; not installed on the Droplet yet. (`nightscout.caddy` lives in the nightscout repo now.) `deploy/Caddyfile` is obsolete.
+- [ ] First deploy: build the image on the Mac, `docker save | ssh … docker load` it, copy `deploy/docker-compose.yml` to `/root/bgconnect` with a new `.env`, `docker compose up -d`, then copy `app.caddy` to `/etc/caddy/sites/`, `caddy validate`, `systemctl reload caddy`. (The host-Caddy cutover this waited on is done.)
+- [ ] Monitor Droplet memory after deploying the app (434 MB free before it, no swap; 70–110 MB free during the Nov 14 backfill); resize or add swap if needed
+- [ ] Auto-deploy on push to `main` (GitHub Actions over SSH; `.env` stays on the Droplet)
+- [ ] Data alerting: notify when Share or pump data goes stale
+- [ ] Revisit backups once annotations live on the Droplet (they can't be re-pulled)
 
 ---
 
@@ -111,10 +183,10 @@ Goal: Deploy the app so other users can connect their own Nightscout instances.
 
 ### Milestone 2.2 — Cloud Deployment
 
-- [ ] Deploy app to bgconnect.io Droplet alongside Nightscout
-- [ ] Configure app.bgconnect.io routing in Caddyfile
-- [ ] Set up CI/CD pipeline (GitHub Actions)
-- [ ] Configure production environment secrets
+Single-user hosting, Caddy routing and auto-deploy are done in Milestone 1.7. What's left for other users:
+
+- [ ] Hosting sized for multiple users (bigger Droplet or separate app host)
+- [ ] Per-user secrets handling in production
 
 ---
 
@@ -173,7 +245,7 @@ Everything in Phase 1 — the Nightscout connector, Garmin integration, data mod
 | Frontend | React + TypeScript + Recharts |
 | Infrastructure | Docker Compose — DigitalOcean Droplet (bgconnect.io) |
 | Domain & DNS | bgconnect.io via Cloudflare |
-| SSL & Routing | Caddy (automatic Let's Encrypt) |
+| SSL & Routing | Caddy on the host, shared by all apps (automatic Let's Encrypt) |
 | CI/CD | GitHub Actions (phase 2) |
 | Primary data backend | Nightscout REST API (nightscout.bgconnect.io) |
 | Pump data bridge | tconnectsync (Tandem Source -> Nightscout) |
