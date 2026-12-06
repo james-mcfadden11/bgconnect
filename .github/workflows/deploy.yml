@@ -1,0 +1,133 @@
+# Builds the BGConnect app image and deploys it to the droplet on every push to main
+# that touches the app:
+#   build   : deploy/app.Dockerfile for linux/amd64 → ghcr.io/james-mcfadden11/bgconnect-app
+#             tagged with the commit SHA and "latest". Runs on every such push, so a
+#             broken build (including a TypeScript error) shows up even before deploys
+#             are enabled.
+#   deploy  : deploy/docker-compose.yml → /root/bgconnect/, pull that commit's image,
+#             docker compose up -d, deploy/app.caddy → /etc/caddy/sites/app.caddy via
+#             install-caddy-site, then wait for /health.
+#
+# The app's secrets stay in /root/bgconnect/.env on the droplet (template:
+# deploy/.env.example). The deploy refuses to run until that file exists.
+#
+# The deploy job is inert until the repo variable DEPLOY_ENABLED is "true". It needs the
+# secret DEPLOY_SSH_KEY (this repo's own deploy key, trusted on the droplet) and
+# /usr/local/bin/install-caddy-site, installed by the droplet repo's deploy.
+#
+# Rollback: re-run the deploy job of an earlier successful run. It redeploys that commit's
+# image, which stays in GHCR.
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "!backend/tests/**"
+      - "!backend/pipeline/**"
+      - "!backend/autotune/**"
+      - "frontend/**"
+      - "deploy/app.Dockerfile"
+      - "deploy/docker-compose.yml"
+      - "deploy/app.caddy"
+      - ".dockerignore"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-bgconnect
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/james-mcfadden11/bgconnect-app
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/app.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      DROPLET: root@167.71.110.107
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # The droplet's host key, pinned: never trust whatever answers on first connect.
+          echo "167.71.110.107 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICGHfgA0Dl+ynAS73lWCdukqbzrepQ8Ja56oiauqQoDj" > ~/.ssh/known_hosts
+
+      - name: Copy files
+        run: |
+          ssh "$DROPLET" 'mkdir -p /root/bgconnect'
+          scp deploy/docker-compose.yml "$DROPLET:/root/bgconnect/docker-compose.yml.new"
+          scp deploy/app.caddy "$DROPLET:/tmp/bgconnect-app.caddy"
+
+      - name: Apply
+        run: |
+          ssh "$DROPLET" "BGCONNECT_IMAGE=$IMAGE:${{ github.sha }} bash -s" <<'EOF'
+          set -euo pipefail
+          cd /root/bgconnect
+          test -f .env || { echo "/root/bgconnect/.env is missing: create it from deploy/.env.example (chmod 600)"; exit 1; }
+          export BGCONNECT_IMAGE
+
+          docker compose -f docker-compose.yml.new config -q \
+            || { echo "REFUSED: docker-compose.yml is invalid. Nothing was changed."; rm -f docker-compose.yml.new; exit 1; }
+          [ -f docker-compose.yml ] && cp docker-compose.yml docker-compose.yml.prev
+          mv docker-compose.yml.new docker-compose.yml
+
+          docker compose pull --quiet
+          docker compose up -d --remove-orphans
+          echo "running $BGCONNECT_IMAGE"
+
+          for i in $(seq 1 30); do
+            curl -sf -o /dev/null --max-time 5 http://127.0.0.1:5001/health && { echo "app is up"; break; }
+            [ "$i" = 30 ] && { echo "app did not come up:"; docker logs --tail 30 bgconnect-app; exit 1; }
+            sleep 2
+          done
+
+          command -v install-caddy-site >/dev/null \
+            || { echo "install-caddy-site missing: deploy the droplet repo first"; exit 1; }
+          install-caddy-site app /tmp/bgconnect-app.caddy
+          rm -f /tmp/bgconnect-app.caddy
+
+          # Keep the three newest app images on the droplet for quick rollback; remove older ones.
+          docker images "${BGCONNECT_IMAGE%:*}" --format '{{.CreatedAt}}\t{{.ID}}' \
+            | sort -r | cut -f2 | uniq | tail -n +4 | xargs -r docker rmi >/dev/null 2>&1 || true
+          EOF
+
+      - name: Check site
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://app.bgconnect.io/health)
+          echo "https://app.bgconnect.io/health -> $code"
+          [ "$code" = 200 ]

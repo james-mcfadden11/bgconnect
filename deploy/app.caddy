@@ -1,0 +1,6 @@
+# Caddy site config for the BGConnect app, installed at /etc/caddy/sites/app.caddy
+# on the Droplet (host Caddy, see the droplet repo). Not installed yet.
+# After changing it: caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+app.bgconnect.io {
+    reverse_proxy localhost:5001
+}

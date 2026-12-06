@@ -1,0 +1,28 @@
+# Build context for deploy/app.Dockerfile (the repo root).
+# Anything secret or personal must never reach an image.
+
+# Secrets and personal data
+**/.env
+**/.env.*
+**/*.db
+**/*.db-journal
+**/.garth
+
+# Not needed in the image
+.git
+.claude
+docs
+deploy
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.venv
+**/.DS_Store
+frontend/dist
+backend/static
+backend/tests
+backend/pipeline
+backend/autotune
+backend/data
+backend/setup_garmin_auth.py
