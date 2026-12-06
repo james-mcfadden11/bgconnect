@@ -13,7 +13,11 @@ function dateToRange(dateStr: string): [Date, Date] {
 
 const todayStr = new Date().toISOString().slice(0, 10)
 
-export function Dashboard() {
+interface Props {
+  onLogout: () => void
+}
+
+export function Dashboard({ onLogout }: Props) {
   const [selectedDate, setSelectedDate] = useState(todayStr)
   const [glucose, setGlucose] = useState<GlucoseReading[]>([])
   const [insulin, setInsulin] = useState<InsulinDose[]>([])
@@ -29,7 +33,9 @@ export function Dashboard() {
     Promise.all([
       fetchGlucose(start, end),
       fetchInsulin(start, end),
-      fetchHeartRate(start, end),
+      // Heart rate comes from Garmin, which isn't set up on the server yet (ADR-008).
+      // Show the chart without it rather than failing the whole dashboard.
+      fetchHeartRate(start, end).catch(() => [] as HeartRateReading[]),
     ])
       .then(([g, i, hr]) => {
         setGlucose(g)
@@ -50,7 +56,11 @@ export function Dashboard() {
     <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', padding: '24px', maxWidth: 1200, margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
         <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#111827', letterSpacing: '-0.3px' }}>BGConnect</h1>
-        <DateSelector value={selectedDate} onChange={setSelectedDate} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <a href="#/log" style={{ fontSize: 14, color: '#2563eb', textDecoration: 'none' }}>Log</a>
+          <button type="button" onClick={onLogout} style={linkBtn}>Log out</button>
+          <DateSelector value={selectedDate} onChange={setSelectedDate} />
+        </div>
       </div>
 
       {loading && <p style={{ color: '#9ca3af' }}>Loading…</p>}
@@ -75,4 +85,13 @@ export function Dashboard() {
       )}
     </div>
   )
+}
+
+const linkBtn: React.CSSProperties = {
+  background: 'none',
+  border: 'none',
+  padding: 0,
+  fontSize: 14,
+  color: '#6b7280',
+  cursor: 'pointer',
 }

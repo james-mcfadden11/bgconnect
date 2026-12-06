@@ -4,10 +4,13 @@ from contextlib import asynccontextmanager
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from auth import AuthError, auth_error_handler, require_auth
 from db.database import init_db
+from routes.auth import router as auth_router
+from static_files import FrontendFiles, static_dir
 from routes.glucose import router as glucose_router
 from routes.insulin import router as insulin_router
 from routes.carbs import router as carbs_router
@@ -26,6 +29,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="BGConnect API", lifespan=lifespan)
+app.add_exception_handler(AuthError, auth_error_handler)
 
 app.add_middleware(
     CORSMiddleware,
@@ -34,13 +38,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(glucose_router, prefix="/api")
-app.include_router(insulin_router, prefix="/api")
-app.include_router(carbs_router, prefix="/api")
-app.include_router(site_changes_router, prefix="/api")
-app.include_router(activities_router, prefix="/api")
-app.include_router(annotations_router, prefix="/api")
-app.include_router(heart_rate_router, prefix="/api")
+# Login routes are open; every other /api route needs a valid session cookie.
+app.include_router(auth_router, prefix="/api")
+
+_protected = [Depends(require_auth)]
+app.include_router(glucose_router, prefix="/api", dependencies=_protected)
+app.include_router(insulin_router, prefix="/api", dependencies=_protected)
+app.include_router(carbs_router, prefix="/api", dependencies=_protected)
+app.include_router(site_changes_router, prefix="/api", dependencies=_protected)
+app.include_router(activities_router, prefix="/api", dependencies=_protected)
+app.include_router(annotations_router, prefix="/api", dependencies=_protected)
+app.include_router(heart_rate_router, prefix="/api", dependencies=_protected)
 
 
 @app.get("/health")
@@ -48,7 +56,8 @@ async def health() -> dict:
     return {"data": {"status": "ok"}, "error": None}
 
 
-@app.get("/health/nightscout")
+# Returns the latest CGM reading, so it needs a login too.
+@app.get("/health/nightscout", dependencies=_protected)
 async def nightscout_health() -> dict:
     url = os.getenv("NIGHTSCOUT_URL")
     secret = os.getenv("NIGHTSCOUT_API_SECRET")
@@ -77,3 +86,9 @@ async def nightscout_health() -> dict:
         },
         "error": None,
     }
+
+
+# The built frontend, in production only. Mounted last so every route above wins.
+_static = static_dir()
+if _static:
+    app.mount("/", FrontendFiles(directory=_static, html=True), name="frontend")
