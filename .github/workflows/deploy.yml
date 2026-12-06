@@ -127,7 +127,13 @@ jobs:
           EOF
 
       - name: Check site
+        # Retries for up to ~90 s: when app.caddy is new or changed, Caddy may still be
+        # getting the certificate right after the reload (seen on the first deploy).
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://app.bgconnect.io/health)
-          echo "https://app.bgconnect.io/health -> $code"
-          [ "$code" = 200 ]
+          for i in $(seq 1 18); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://app.bgconnect.io/health || true)
+            echo "https://app.bgconnect.io/health -> $code"
+            [ "$code" = 200 ] && exit 0
+            sleep 5
+          done
+          exit 1
