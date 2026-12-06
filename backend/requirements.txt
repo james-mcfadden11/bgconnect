@@ -1,8 +1,7 @@
+# What the app itself needs. This is all the production image installs.
 fastapi
 uvicorn[standard]
 python-dotenv
 httpx
 garminconnect
 pydantic
-pytest
-pytest-asyncio

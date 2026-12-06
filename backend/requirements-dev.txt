@@ -1,0 +1,9 @@
+# Local development: the app, plus tests and the modeling pipeline.
+-r requirements.txt
+pytest
+pytest-asyncio
+# modeling pipeline
+numpy
+pandas
+pyarrow
+tabulate

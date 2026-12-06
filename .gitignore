@@ -1,6 +1,7 @@
 # Environment
 .env
 .env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -29,3 +30,6 @@ dist/
 # IDE
 .vscode/
 .idea/
+
+# Local data pulls (personal health data — never commit)
+backend/data/
