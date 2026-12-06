@@ -6,7 +6,7 @@
 # Secrets come from .env next to this file on the Droplet (mode 600, never committed);
 # see .env.example.
 #
-# Not deployed yet. Deploys come from GitHub Actions (.github/workflows/deploy.yml):
+# Deployed since 2026-12-06. Deploys come from GitHub Actions (.github/workflows/deploy.yml):
 # on push to main, Actions builds the image for linux/amd64, pushes it to GHCR
 # (ghcr.io/james-mcfadden11/bgconnect-app, public), copies this file to /root/bgconnect/
 # and runs `docker compose pull && docker compose up -d` with BGCONNECT_IMAGE set to the

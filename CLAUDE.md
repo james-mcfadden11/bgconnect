@@ -148,7 +148,9 @@ Infrastructure is complete and running:
 - tconnectsync syncing Tandem Source → Nightscout every 5 minutes
 - Dexcom Share bridge syncing G7 CGM data automatically
 
-- The app's production config lives in `deploy/` (its own compose project, run from `/root/bgconnect` with its own `.env`); deploys are manual
+- The app is live at `app.bgconnect.io` (since Dec 6, 2026). Its production config lives in `deploy/` (its own compose project, run from `/root/bgconnect` with its own `.env`). Every push to `main` deploys it: GitHub Actions builds the image, pushes it to GHCR (public) and deploys it over SSH (`.github/workflows/deploy.yml`; conventions in `~/Developer/droplet/DEPLOY.md`)
+- Garmin is not in production yet (no session on the Droplet), so its panels error there
+- Cross-project backlog (security, backups, housekeeping): `~/Developer/droplet/BACKLOG.md`
 - Caddy runs on the Droplet host, shared by all apps; each app keeps its site file in its own repo (shared config: `~/Developer/droplet`)
 - Pump data in Nightscout is complete from Dec 8, 2025 (backfilled Nov 14, 2026)
 
@@ -156,6 +158,6 @@ Infrastructure is complete and running:
 
 Milestones 1.1–1.5 are complete. Current priorities are listed at the top of `docs/05_development_roadmap.md`:
 - the modeling pipeline walkthrough (`backend/pipeline/`)
-- alongside it, Milestone 1.7: single-user hosting on `app.bgconnect.io` with an annotation form. Design is settled (ADR-008: backend-checked password, $6 Droplet, SQLite annotations). The form (`#/log`), login and production image (`deploy/app.Dockerfile`) are built and tested locally; the `deploy/` config (drafted) needs a review, then the first deploy.
+- alongside it, Milestone 1.7: single-user hosting on `app.bgconnect.io` with an annotation form. Design is settled (ADR-008: backend-checked password, $6 Droplet, SQLite annotations). The form (`#/log`), login and production image are live, with auto-deploy on push. Left in 1.7: site change markers, data alerting, annotations backup (backlog D5).
 
 See the latest file in `docs/worklog/` for where to resume.

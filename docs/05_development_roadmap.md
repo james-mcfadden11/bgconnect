@@ -19,8 +19,9 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
    - ✓ Annotation form and single-user login built and tested locally (Dec 6).
    - ✓ Production image built and tested locally (Dec 6).
    - ✓ Host-Caddy cutover done by the GeoSports migration work (Dec 6), so nothing blocks the first deploy.
-   - ✓ `deploy/` is now app-only: the Nightscout stack moved to its own repo (`~/Developer/nightscout`); the app's compose project, `.env.example` and `app.caddy` are drafted (Dec 6).
-   - Next: review the draft, then the first deploy.
+   - ✓ `deploy/` is now app-only: the Nightscout stack moved to its own repo (`~/Developer/nightscout`); the app's compose project, `.env.example` and `app.caddy` are in place (Dec 6).
+   - ✓ First deploy: live at `app.bgconnect.io`, auto-deploying on push to `main` (Dec 6).
+   - Next: site change markers, data alerting, annotations backup. Garmin stays out of production for now.
 4. **Modeling.**
    - First, a forecaster that beats persistence.
    - Then settings estimation that accounts for Control-IQ feedback, and the profile recommendation.
@@ -55,10 +56,10 @@ See `docs/worklog/2026-11-14.md` for details.
   - images pinned by digest
   - secrets in a gitignored `.env` on the Droplet
 - [ ] Data alerting: notify when Share or pump data goes stale (moved to Milestone 1.7)
-- [ ] Auto-deploy from `deploy/` to the Droplet (moved to Milestone 1.7; manual until then: `scp` + `docker compose up -d`)
+- ✓ Auto-deploy to the Droplet (done in Milestone 1.7, Dec 6; the Nightscout stack now auto-deploys from its own repo)
 - ✓ Droplet OS updates and reboot (Dec 5: 95 packages, kernel 6.8.0-155, Docker 29.10.1; all services came back on their own)
 - ✓ Deleted old Droplet compose backups that contained inline secrets (Dec 5)
-- [ ] Backups: deprioritised, since nearly all data can be re-pulled from Tandem/Dexcom. Revisit once Nightscout holds manual annotations.
+- [ ] Backups: deprioritised for Nightscout, since nearly all its data can be re-pulled from Tandem/Dexcom. Annotations now live on the Droplet and need one (Milestone 1.7; backlog D5 in `~/Developer/droplet/BACKLOG.md`).
 
 ---
 
@@ -159,14 +160,16 @@ Goal: the app at `app.bgconnect.io`, usable from a phone by the user alone, so s
 - [ ] Site change markers on the timeline
 - ✓ Production build: a two-stage backend image (stage 1 builds the Vite frontend; FastAPI serves it at `/` next to `/api`), with no source mount and no `--reload` (Dec 6, `deploy/app.Dockerfile`; built and tested locally)
 - ✓ Single-user login: backend-checked password, signed long-lived cookie, rate-limited login route (no accounts or registration; multi-user stays in Phase 2) (Dec 6; tested locally)
-- [ ] Annotations SQLite file on a persistent Droplet volume
-- [ ] App compose project in `deploy/docker-compose.yml` (project `bgconnect`, run from `/root/bgconnect`, own `.env`), publishing `127.0.0.1:5001` only, annotations on the `bgconnect_annotations-data` volume. Drafted Dec 6; not deployed.
-- ✓ `deploy/app.caddy` (`app.bgconnect.io` → `localhost:5001`) added Dec 6; not installed on the Droplet yet. (`nightscout.caddy` lives in the nightscout repo now.) `deploy/Caddyfile` is obsolete.
-- [ ] First deploy: build the image on the Mac, `docker save | ssh … docker load` it, copy `deploy/docker-compose.yml` to `/root/bgconnect` with a new `.env`, `docker compose up -d`, then copy `app.caddy` to `/etc/caddy/sites/`, `caddy validate`, `systemctl reload caddy`. (The host-Caddy cutover this waited on is done.)
-- [ ] Monitor Droplet memory after deploying the app (434 MB free before it, no swap; 70–110 MB free during the Nov 14 backfill); resize or add swap if needed
-- [ ] Auto-deploy on push to `main` (GitHub Actions over SSH; `.env` stays on the Droplet)
+- ✓ Annotations SQLite file on a persistent Droplet volume (Dec 6, `bgconnect_annotations-data`, started empty)
+- ✓ App compose project in `deploy/docker-compose.yml` (project `bgconnect`, run from `/root/bgconnect`, own `.env`), publishing `127.0.0.1:5001` only, annotations on the `bgconnect_annotations-data` volume (Dec 6)
+- ✓ `deploy/app.caddy` (`app.bgconnect.io` → `localhost:5001`), installed by each deploy through `install-caddy-site` (Dec 6). (`nightscout.caddy` lives in the nightscout repo now.) `deploy/Caddyfile` is obsolete.
+- ✓ First deploy (Dec 6, Actions run 47696059129): `.env` created on the Droplet, image pulled from GHCR, live at `https://app.bgconnect.io`
+- [ ] Monitor Droplet memory after deploying the app (434 MB free before it, about 250 MB after, with the app using about 65 MB; no swap; 70–110 MB free during the Nov 14 backfill); resize or add swap if needed (backlog H4)
+- ✓ Auto-deploy on push to `main` (Dec 6): GitHub Actions builds the image, pushes it to GHCR (public), deploys over SSH with this repo's own deploy key; `.env` stays on the Droplet. Kill switch: repo variable `DEPLOY_ENABLED`. See `~/Developer/droplet/DEPLOY.md`.
 - [ ] Data alerting: notify when Share or pump data goes stale
-- [ ] Revisit backups once annotations live on the Droplet (they can't be re-pulled)
+- [ ] Back up annotations, now that they live on the Droplet (they can't be re-pulled; backlog D5)
+- [ ] Use a read-only Nightscout token instead of the API secret (backlog S1)
+- [ ] Garmin in production (decided Dec 6: not for now; backlog D2). Consider hiding the Garmin panels there.
 
 ---
 

@@ -145,7 +145,7 @@ Define a standard connector interface that all data source integrations must imp
 Docker Compose for all services. Production on the DigitalOcean Droplet runs as two separate compose projects: the Nightscout data hub (Nightscout, MongoDB, tconnectsync; its own repo, `~/Developer/nightscout`, deployed to `/root/nightscout`) and the BGConnect app (`bgconnect/deploy/`, deployed to `/root/bgconnect`). Caddy was part of the Nightscout stack until Dec 6, 2026; it now runs on the host (see below). Development stack on local Mac: FastAPI, React dev server.
 
 ### Validation
-Production Docker Compose stack is running on bgconnect.io DigitalOcean Droplet. All four containers healthy and restarting automatically on failure.
+Production runs on the bgconnect.io DigitalOcean Droplet: the Nightscout hub (Nightscout, MongoDB, tconnectsync) and, since Dec 6, 2026, the BGConnect app. All containers are healthy and restart automatically on failure.
 
 ### Infrastructure Details
 - Host: DigitalOcean Droplet, Ubuntu 24.04, $6/month
@@ -194,6 +194,15 @@ At the user's request, Nightscout is now treated as the personal health-data hub
 - `bgconnect/deploy/Caddyfile` is obsolete; deleting it is the user's call.
 - Still open (the user's call): whether the hub should also hold Garmin data and annotations. That decides where the planned PostgreSQL (ADR-002) goes.
 
+### Update (Dec 6, 2026): Auto-deploy on push
+Supersedes the manual-deploy notes above (`scp` + `docker compose up -d`, site files "copied there by hand").
+- Every repo on the Droplet deploys itself on push to `main` through GitHub Actions over SSH: `droplet` (main Caddyfile and the `install-caddy-site` helper), `geosports`, `nightscout` and `bgconnect`. Conventions, key setup and rollback: `~/Developer/droplet/DEPLOY.md`.
+- One ed25519 deploy key per repo (secret `DEPLOY_SSH_KEY`), the Droplet's host key pinned in each workflow, and a per-repo kill switch (variable `DEPLOY_ENABLED`). The keys still log in as root; limiting each to its own deploy is backlog S2 in `~/Developer/droplet/BACKLOG.md`.
+- Site files are installed by each app's deploy through `/usr/local/bin/install-caddy-site`, which validates the whole Caddy config with the new file in place before reloading, so one app can't break Caddy for the others.
+- The nightscout deploy validates the compose file, keeps the previous one as `docker-compose.yml.prev`, then runs `docker compose pull && up -d`. Its first run changed nothing and restarted no containers.
+- Secrets stay in each app's `.env` on the Droplet; GitHub holds only the deploy keys.
+- Still open: whether the hub covers Garmin data and annotations (backlog D1).
+
 ---
 
 ## ADR-008: Single-User Hosting of the App (Milestone 1.7)
@@ -234,6 +243,13 @@ Decided in the GeoSports domain-migration work and approved by the user. Plan: `
   - `deploy/app.caddy`: `app.bgconnect.io { reverse_proxy localhost:5001 }`
   - `deploy/nightscout.caddy`: `nightscout.bgconnect.io { reverse_proxy localhost:1337 }` (moved to the nightscout repo later on Dec 6)
 - No new entries go in `deploy/Caddyfile`, which is now obsolete. **Status (Dec 6): the host-Caddy cutover is complete** (ADR-007 Dec 6 update), so the app can deploy straight onto it with no interim Caddyfile entry.
-- Deploying `app.caddy`: copy it to `/etc/caddy/sites/app.caddy`, run `caddy validate --config /etc/caddy/Caddyfile`, then `systemctl reload caddy`.
+- Deploying `app.caddy`: originally a manual copy plus `caddy validate` and reload. Since auto-deploy (update below), each deploy installs it with `install-caddy-site`.
 - The login (above) is unaffected. The host Caddy still sets `X-Forwarded-For` and ignores any value the client sends, so per-IP rate limiting still works. With the port bound to `127.0.0.1`, Caddy remains the only way in.
 - Local development is unchanged: the Vite dev server proxies `/api` to the backend.
+
+### Update (Dec 6, 2026): First deploy and auto-deploy
+- The image is built by GitHub Actions for `linux/amd64` and pushed to GHCR as `ghcr.io/james-mcfadden11/bgconnect-app` (public, like the repo), tagged with the commit SHA and `latest`. This replaces building on the Mac and copying it over. The Droplet never builds (the Vite build may not fit in its memory).
+- On push to `main`, the deploy job copies `deploy/docker-compose.yml` and `deploy/app.caddy` to `/root/bgconnect`, pulls that commit's image (`BGCONNECT_IMAGE`), runs `docker compose up -d`, waits for `/health`, installs `app.caddy` with `install-caddy-site`, checks the public site (with retries, since a new name's certificate can take a few seconds), and keeps the three newest images for rollback (re-run an earlier deploy job).
+- **Live at `https://app.bgconnect.io` since Dec 6** (Actions run 47696059129). The annotations volume started empty. `/root/bgconnect/.env` holds the app password (set by the user), a generated session secret, and the Nightscout API secret.
+- Memory after the deploy: about 250 MB available, the app using about 65 MB. Still on the $6 plan with no swap; watch it (backlog H4).
+- Follow-ups, in `~/Developer/droplet/BACKLOG.md`: back up annotations (D5), a read-only Nightscout token instead of the admin API secret (S1), Garmin in production (D2: not for now; its panels error there).
