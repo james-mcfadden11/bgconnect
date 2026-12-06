@@ -6,18 +6,17 @@ rows (where every model produced a forecast and the actual BG exists), so the
 numbers are directly comparable.
 
 Usage:
-    python -m pipeline.backtest [--dataset data/dataset.parquet] [--settings path.json ...]
+    python -m pipeline.backtest --start 2026-02-21 [--end ...] [--no-garmin] [--settings path.json ...]
 
-The current pump profile is always included. Pass --settings for extra
-TherapySettings JSON files (e.g. autotune output) to compare against it.
+The dataset is built fresh in memory, and results are printed, not saved
+(ADR-002). The current pump profile is always included. Pass --settings for
+extra TherapySettings JSON files (e.g. autotune output) to compare against it.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
@@ -25,7 +24,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline import dataset
-from pipeline.config import BACKTEST_DIR, DATASET_PATH, STEP_MINUTES
+from pipeline.config import STEP_MINUTES
 from pipeline.forecasters import Forecaster, default_forecasters
 from pipeline.settings import ProfileTimeline, TherapySettings
 
@@ -143,34 +142,22 @@ def pivot(summary: pd.DataFrame, metric: str = "rmse") -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dataset", type=Path, default=DATASET_PATH)
+    dataset.add_range_args(parser)
     parser.add_argument("--settings", type=Path, nargs="*", default=[], help="extra TherapySettings JSON files")
-    parser.add_argument("--out", type=Path, default=BACKTEST_DIR)
     parser.add_argument("--min-fold-rows", type=int, default=288 * 7, help="skip months with less scorable data")
     args = parser.parse_args()
 
-    df = dataset.load(args.dataset)
-    meta = json.loads(args.dataset.with_suffix(".meta.json").read_text())
+    df, meta = dataset.build(args.start, args.end, garmin=not args.no_garmin)
     timeline = ProfileTimeline.from_settings([TherapySettings.from_dict(p) for p in meta["profiles"]])
     latest = timeline.latest.renamed(f"{timeline.latest.name} (latest, all period)")
     settings = [latest, *(TherapySettings.load(p) for p in args.settings)]
     result = run_backtest(df, default_forecasters(timeline, *settings), min_rows_per_fold=args.min_fold_rows)
-
-    run_dir = args.out / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-    run_dir.mkdir(parents=True, exist_ok=True)
-    result.predictions.to_parquet(run_dir / "predictions.parquet")
-    result.summary.to_csv(run_dir / "summary.csv", index=False)
-    result.table("context").to_csv(run_dir / "by_context.csv", index=False)
-    result.table("fold").to_csv(run_dir / "by_month.csv", index=False)
-    for s in settings:
-        s.save(run_dir / f"settings_{s.name.replace(':', '_').replace('/', '_')}.json")
 
     n = result.summary.groupby("horizon")["n"].first().to_dict()
     print(f"Scored rows per horizon: {n}\n")
     for metric in ("rmse", "mae", "mard_pct", "bias"):
         print(f"{metric} (mg/dL unless %):")
         print(pivot(result.summary, metric).to_markdown() + "\n")
-    print(f"Saved to {run_dir}")
 
 
 if __name__ == "__main__":

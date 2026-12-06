@@ -1,4 +1,7 @@
-"""Build the modeling dataset: one row per 5 minutes, saved as Parquet.
+"""Build the modeling dataset: one row per 5 minutes, in memory.
+
+Nothing is written to disk (ADR-002). Other pipeline steps call build() to get a
+fresh dataset; running this module prints its coverage.
 
 Row timestamps are bin END times (UTC). Row t summarises the interval
 (t-5min, t], so every column in a row is known at time t. Forecast targets are
@@ -14,7 +17,6 @@ import argparse
 import json
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -23,7 +25,7 @@ import pandas as pd
 from connectors.garmin import GarminConnector
 from connectors.nightscout import NightscoutConnector
 from pipeline import insulin, sources
-from pipeline.config import DATASET_PATH, GRID, STEP_MINUTES, USER_ID
+from pipeline.config import GRID, STEP_MINUTES, USER_ID
 from pipeline.settings import ProfileTimeline
 
 log = logging.getLogger(__name__)
@@ -246,7 +248,9 @@ def build_dataset(
     df["insulin_activity"] = insulin.causal_convolve(df["insulin_u"].to_numpy(), act_k)  # U/min
     df["cob"] = insulin.causal_convolve(df["carbs_g"].to_numpy(), cob_k)
 
-    df["hours_since_site_change"] = hours_since(_event_times(treatments, {"Site Change"}), grid)
+    # No site age: tconnectsync's "Site Change" events are cartridge fills, and site
+    # changes without a cartridge change aren't in Tandem's data. Site age will come
+    # from the app's site-location annotations.
     df["hours_since_sensor_start"] = hours_since(_event_times(treatments, {"Sensor Start"}), grid)
     df = df.join(pump_mode_flags(treatments, grid))
 
@@ -291,32 +295,32 @@ def coverage(df: pd.DataFrame) -> dict[str, Any]:
     return out
 
 
-def save(df: pd.DataFrame, meta: dict[str, Any], path: Path = DATASET_PATH) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path)
-    path.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2))
+def build(start: str, end: str | None = None, garmin: bool = True) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Fetch fresh data for [start, end) and build the dataset in memory.
+
+    start/end are UTC dates such as "2026-02-21"; end defaults to now.
+    """
+    start_ts = pd.Timestamp(start, tz="UTC")
+    end_ts = pd.Timestamp(end, tz="UTC") if end else pd.Timestamp.now(tz="UTC")
+    ns = sources.fetch_nightscout(start_ts.to_pydatetime(), end_ts.to_pydatetime())
+    raw_garmin = sources.fetch_garmin(start_ts.to_pydatetime(), end_ts.to_pydatetime()) if garmin else None
+    return build_dataset(ns, start_ts, end_ts, raw_garmin)
 
 
-def load(path: Path = DATASET_PATH) -> pd.DataFrame:
-    return pd.read_parquet(path)
+def add_range_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--start", required=True, help="UTC date, e.g. 2026-02-21")
+    parser.add_argument("--end", help="UTC date (exclusive); default now")
+    parser.add_argument("--no-garmin", action="store_true")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--start", required=True, help="UTC date, e.g. 2026-02-21")
-    parser.add_argument("--end", help="UTC date (exclusive); default now")
-    parser.add_argument("--no-garmin", action="store_true")
-    parser.add_argument("--out", type=Path, default=DATASET_PATH)
+    add_range_args(parser)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    start = pd.Timestamp(args.start, tz="UTC")
-    end = pd.Timestamp(args.end, tz="UTC") if args.end else pd.Timestamp.now(tz="UTC")
-    ns = sources.fetch_nightscout(start.to_pydatetime(), end.to_pydatetime())
-    garmin = None if args.no_garmin else sources.fetch_garmin(start.to_pydatetime(), end.to_pydatetime())
-    df, meta = build_dataset(ns, start, end, garmin)
-    save(df, meta, args.out)
-    print(f"Wrote {len(df):,} rows to {args.out}")
+    df, meta = build(args.start, args.end, garmin=not args.no_garmin)
+    print(f"Built {len(df):,} rows (in memory, not saved)")
     print(json.dumps(meta["coverage"], indent=2))
 
 

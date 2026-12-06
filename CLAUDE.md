@@ -158,6 +158,6 @@ Infrastructure is complete and running:
 
 Milestones 1.1–1.5 are complete. Current priorities are listed at the top of `docs/05_development_roadmap.md`:
 - the modeling pipeline walkthrough (`backend/pipeline/`)
-- alongside it, Milestone 1.7: single-user hosting on `app.bgconnect.io` with an annotation form. Design is settled (ADR-008: backend-checked password, $6 Droplet, SQLite annotations). The form (`#/log`), login and production image are live, with auto-deploy on push. Left in 1.7: site change markers, data alerting, annotations backup (backlog D5).
+- alongside it, Milestone 1.7: single-user hosting on `app.bgconnect.io` with an annotation form. Design is settled (ADR-008: backend-checked password, $6 Droplet, SQLite annotations). The form (`#/log`), login and production image are live, with auto-deploy on push. Left in 1.7: site change markers, data alerting. Annotations backup is a monthly manual copy to the Mac for now (reminder and next due date under "Recurring Reminders" in `docs/05_development_roadmap.md`); the automated fix is backlog D5.
 
 See the latest file in `docs/worklog/` for where to resume.

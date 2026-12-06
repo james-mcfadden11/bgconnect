@@ -2,10 +2,10 @@
 
 Offline pipeline for the approach in `T1D Companion App Approach & Modeling Options.md`: a clean 5-minute dataset, OpenAPS autotune, and a backtest harness that scores every forecaster the same way. Code lives in `backend/pipeline/`.
 
-> **Status (Dec 5, 2026):** parts of this doc are out of date pending the ADR-002 rework (walkthrough step 2).
-> - `sources.py` no longer caches raw pulls. It fetches fresh and keeps data in memory.
-> - `backend/data/` and everything in it (raw pulls, `dataset.parquet`, autotune and backtest outputs) was deleted on Dec 5.
-> - `dataset.py` and `backtest.py` still write there. `autotune.py` reads the deleted raw files, so it won't run until it's reworked.
+> **Status (Dec 6, 2026):** ADR-002 rework done for `dataset.py` and `backtest.py`; `autotune.py` is still pending.
+> - `sources.py` fetches fresh and keeps data in memory.
+> - `dataset.py` builds the dataset in memory (`dataset.build()`); nothing is saved. `backtest.py` builds it the same way and prints its results.
+> - `backend/data/` and everything in it was deleted on Dec 5. `autotune.py` reads the deleted raw files, so it won't run until it's reworked.
 > - The first results below are kept as a record.
 
 ## Setup
@@ -16,34 +16,34 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 (cd autotune && npm install)        # pinned oref0 0.7.1, for autotune only
 ```
 
-Needs `NIGHTSCOUT_*` and `GARMIN_*` in `backend/.env`. All outputs go to `backend/data/` (gitignored; it's personal health data).
+Needs `NIGHTSCOUT_*` and `GARMIN_*` in `backend/.env`. Only autotune still writes to `backend/data/` (gitignored; it's personal health data), until its rework.
 
 ## Commands
 
 ```bash
-# 1. Build the dataset (raw pulls are cached in data/raw/; only recent days refetch)
+# 1. Build the dataset in memory and print its coverage (nothing is saved)
 .venv/bin/python -m pipeline.dataset --start 2026-02-21          # add --no-garmin to skip Garmin
 
 # 2. Autotune over a date range (local dates, inclusive)
 .venv/bin/python -m pipeline.autotune --start 2026-08-01 --end 2026-09-30
 
-# 3. Backtest: pump settings and baselines are always included; add settings files to compare
-.venv/bin/python -m pipeline.backtest --settings data/autotune/2026-08-01_2026-09-30/settings.json
+# 3. Backtest: builds the dataset fresh, prints results. Pump settings and baselines are always included; add settings files to compare
+.venv/bin/python -m pipeline.backtest --start 2026-02-21 --settings path/to/settings.json
 ```
 
-## Dataset (`data/dataset.parquet`)
+## Dataset (`dataset.build()`, in memory)
 
-One row per 5 minutes, indexed by UTC time. **Row timestamps are bin ends: row `t` covers `(t-5min, t]`, so everything in a row is known at time `t`.** Forecast targets come from later rows. Coverage stats are in `dataset.meta.json`.
+One row per 5 minutes, indexed by UTC time. **Row timestamps are bin ends: row `t` covers `(t-5min, t]`, so everything in a row is known at time `t`.** Forecast targets come from later rows. Coverage stats are in the returned `meta`.
 
 | Column | Meaning |
 | --- | --- |
 | `bg`, `bg_source` | Last CGM reading in the bin (mg/dL). Dexcom Share is primary; the pump's copy (tconnectsync) fills gaps. Carried forward at most one bin. |
 | `bolus_u`, `basal_u`, `insulin_u` | Insulin delivered in the bin. Basal is integrated from Control-IQ's rate events (one every ~5 min), so it's what was delivered, not what was scheduled. NaN when pump data is missing. |
-| `carbs_g` | Carbs entered on the pump. |
+| `carbs_g` | Carbs entered on the pump. They arrive in the `carbs` field of `Combo Bolus` records; there is no separate carb event (confirmed Dec 6). |
 | `iob`, `iob_net`, `insulin_activity` | oref0 exponential curve (DIA from profile, peak 75 min); verified against oref0's own code. `iob_net` is IOB relative to scheduled basal. |
 | `cob` | Carbs on board, linear 3 h absorption (simplification). |
 | `scheduled_basal_rate`, `profile_isf`, `profile_carb_ratio`, `profile_name` | Pump settings active at the time (from the Nightscout profile history). |
-| `hours_since_site_change`, `hours_since_sensor_start` | From pump events. |
+| `hours_since_sensor_start` | From pump events. There is no site-age column: tconnectsync's `Site Change` event is a cartridge/tubing fill (e.g. `notes` "Tubing Filled (15u primed)"), and a site change without a cartridge change leaves no record in Tandem's data (confirmed by the user, Dec 6). The old `hours_since_site_change` was really cartridge age and was removed. Site age will come from the app's site-location annotations. |
 | `pump_sleep_mode`, `pump_exercise_mode` | Control-IQ activity modes. |
 | `hr`, `asleep`, `last_sleep_score` | Garmin: 5-min mean HR, inside a Garmin sleep window, score of the most recent finished night. |
 | `local_hour`, `local_weekday`, `local_date` | America/New_York. |
@@ -51,7 +51,7 @@ One row per 5 minutes, indexed by UTC time. **Row timestamps are bin ends: row `
 
 ## Backtest
 
-Walk-forward by month: each model is fit on all data before a month and scored on that month. Every model is scored on the same rows (where all of them produced a forecast, actual BG exists, and pump data is present). Reports RMSE, MAE, MARD, bias and % within 20% at 30/60/120 min, overall, by month and by context (`post_meal`, `overnight`, `other`). Outputs are saved under `data/backtests/<timestamp>/`.
+Walk-forward by month: each model is fit on all data before a month and scored on that month. Every model is scored on the same rows (where all of them produced a forecast, actual BG exists, and pump data is present). Reports RMSE, MAE, MARD, bias and % within 20% at 30/60/120 min, overall, by month and by context (`post_meal`, `overnight`, `other`). Results are printed, not saved.
 
 A forecaster implements `fit(train_df)` and `predict(df, horizons)`, and may only use rows `<= t` for row `t`. `tests/test_pipeline.py` checks every model for lookahead with `assert_causal`. Current models:
 

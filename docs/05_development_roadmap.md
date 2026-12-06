@@ -10,8 +10,9 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
    - ✓ Deleted `backend/data/`, the local health-data cache that broke ADR-002 (Dec 5).
    - ✓ Droplet maintenance: updates and reboot, old backups with secrets deleted (Dec 5).
 2. **Finish the modeling pipeline walkthrough, steps 2–6.**
-   - Includes the ADR-002 rework so nothing writes to disk.
-   - Open data questions: Site Change vs cartridge fills, and where carbs live.
+   - ADR-002 rework so nothing writes to disk: ✓ `dataset.py` and `backtest.py` (Dec 6); `autotune.py` still to do.
+   - ✓ Carbs live in the `carbs` field of `Combo Bolus` records (confirmed Dec 6).
+   - ✓ Site Change settled (Dec 6): tconnectsync's `Site Change` events are cartridge changes. Site changes without a cartridge change aren't in Tandem's data at all, so site age and location come only from the app's annotations.
    - See `06_modeling_pipeline.md` and the latest `worklog/` entry.
 3. **Personal hosting and annotations (Milestone 1.7), alongside 2.**
    - Site location can only be logged as it happens, from a phone. Every unlogged site change is lost for the site-location analysis, so this runs in parallel rather than after.
@@ -21,13 +22,39 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
    - ✓ Host-Caddy cutover done by the GeoSports migration work (Dec 6), so nothing blocks the first deploy.
    - ✓ `deploy/` is now app-only: the Nightscout stack moved to its own repo (`~/Developer/nightscout`); the app's compose project, `.env.example` and `app.caddy` are in place (Dec 6).
    - ✓ First deploy: live at `app.bgconnect.io`, auto-deploying on push to `main` (Dec 6).
-   - Next: site change markers, data alerting, annotations backup. Garmin stays out of production for now.
+   - Next: site change markers, data alerting. Garmin stays out of production for now.
+   - Annotations backup: a manual copy to the Mac once a month for now (see Recurring Reminders below). The automated fix stays in the backlog (D5).
 4. **Modeling.**
    - First, a forecaster that beats persistence.
    - Then settings estimation that accounts for Control-IQ feedback, and the profile recommendation.
    - The LLM layer comes last.
 
 Later: multi-user (Phase 2), the database on the Droplet (ADR-002 option 3), and Garmin history before Jun 1.
+
+## Recurring Reminders
+
+### Monthly: copy the annotations database to the Mac
+
+- **Next due: Jan 6, 2027.** After each copy, move this date forward a month.
+- **Why:** the Droplet volume `bgconnect_annotations-data` holds the only copy of the annotations, and site locations can't be reconstructed later. This manual copy stands in until the permanent fix (backlog D5 in `~/Developer/droplet/BACKLOG.md`).
+- **Where it goes:** `~/Documents/bgconnect-backups/`, which Time Machine covers. Keep it out of the repo.
+- **How**, one command at a time:
+  1. Take a consistent snapshot inside the container. SQLite's backup API is safe while the app is running, unlike copying the live file:
+     ```bash
+     ssh root@167.71.110.107 "docker exec bgconnect-app python -c \"import sqlite3; s=sqlite3.connect('/data/annotations.db'); d=sqlite3.connect('/tmp/annotations-backup.db'); s.backup(d); d.close(); s.close()\""
+     ```
+  2. Copy the snapshot from the container to the Droplet host:
+     ```bash
+     ssh root@167.71.110.107 "docker cp bgconnect-app:/tmp/annotations-backup.db /root/annotations-backup.db"
+     ```
+  3. Copy it to the Mac, with the date in the name:
+     ```bash
+     mkdir -p ~/Documents/bgconnect-backups && scp root@167.71.110.107:/root/annotations-backup.db ~/Documents/bgconnect-backups/annotations-$(date +%F).db
+     ```
+  4. Check it opens and has the expected number of rows:
+     ```bash
+     sqlite3 ~/Documents/bgconnect-backups/annotations-$(date +%F).db "select count(*) from annotations;"
+     ```
 
 ## ✓ Pre-Development: Infrastructure Setup — COMPLETE
 
@@ -59,7 +86,7 @@ See `docs/worklog/2026-11-14.md` for details.
 - ✓ Auto-deploy to the Droplet (done in Milestone 1.7, Dec 6; the Nightscout stack now auto-deploys from its own repo)
 - ✓ Droplet OS updates and reboot (Dec 5: 95 packages, kernel 6.8.0-155, Docker 29.10.1; all services came back on their own)
 - ✓ Deleted old Droplet compose backups that contained inline secrets (Dec 5)
-- [ ] Backups: deprioritised for Nightscout, since nearly all its data can be re-pulled from Tandem/Dexcom. Annotations now live on the Droplet and need one (Milestone 1.7; backlog D5 in `~/Developer/droplet/BACKLOG.md`).
+- [ ] Backups: deprioritised for Nightscout, since nearly all its data can be re-pulled from Tandem/Dexcom. Annotations now live on the Droplet and need one. For now they're copied to the Mac by hand once a month (Recurring Reminders, above); the automated fix is backlog D5 in `~/Developer/droplet/BACKLOG.md`.
 
 ---
 
@@ -153,7 +180,7 @@ Goal: the app at `app.bgconnect.io`, usable from a phone by the user alone, so s
 **Design decisions (Dec 6, 2026; see ADR-008):**
 - Login: one password checked by the backend, held in `.env` on the Droplet. A successful login sets a long-lived signed cookie. Rate-limit the login route.
 - Droplet: stay on the $6 plan with no swap for now, and watch memory after the app is deployed. Resize or add swap only if it gets tight.
-- Annotations: the existing SQLite storage (`backend/db/`), as a file on a persistent Docker volume on the Droplet. Site-location entries are matched to pump Site Change events by timestamp at analysis time.
+- Annotations: the existing SQLite storage (`backend/db/`), as a file on a persistent Docker volume on the Droplet. Site-location entries are the record of site changes on their own: pump Site Change events are cartridge fills and miss site changes without a cartridge change (Dec 6).
 - Hosting (updated Dec 6, with the GeoSports domain migration): Caddy now runs on the host and is shared by every app (cutover completed Dec 6). The backend serves the built frontend itself on `127.0.0.1:5001`, and the host Caddy reverse-proxies `app.bgconnect.io` to it. See the ADR-008 update.
 
 - ✓ Manual annotation entry form, mobile-friendly (category, value, notes, timestamp), site location first (Dec 6, `#/log`; tested locally)
