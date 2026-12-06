@@ -143,12 +143,16 @@ class GarminConnector:
             return None
         score_obj = (daily.get("sleepScores") or {}).get("overall") or {}
         score = score_obj.get("value")
+        start_ms = daily.get("sleepStartTimestampGMT")
+        end_ms = daily.get("sleepEndTimestampGMT")
         return SleepRecord(
             id=f"sleep-{d.isoformat()}",
             user_id=user_id,
             date=d.isoformat(),
             duration_seconds=int(sleep_seconds),
             score=int(score) if score is not None else None,
+            sleep_start=datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc) if start_ms else None,
+            sleep_end=datetime.fromtimestamp(end_ms / 1000, tz=timezone.utc) if end_ms else None,
             source="garmin",
         )
 
