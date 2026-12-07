@@ -23,6 +23,5 @@ frontend/dist
 backend/static
 backend/tests
 backend/pipeline
-backend/autotune
 backend/data
 backend/setup_garmin_auth.py

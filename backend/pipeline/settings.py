@@ -1,8 +1,8 @@
 """Therapy settings (basal, ISF, carb ratio by time of day) and conversions.
 
-Settings come from three places: Nightscout profiles (what the pump was set
-to), oref0 autotune output, and hand-written JSON. All of them convert to
-TherapySettings so forecasters and reports can compare them directly.
+Settings come from Nightscout profiles (what the pump was set to) and
+hand-written JSON. Both convert to TherapySettings so forecasters and reports
+can compare them directly.
 """
 
 from __future__ import annotations
@@ -140,62 +140,6 @@ class TherapySettings:
             dia_hours=float(store.get("dia", 5)),
             timezone=store.get("timezone") or "UTC",
             notes={"nightscout_start": profile_doc.get("startDate")},
-        )
-
-    # --- oref0 ----------------------------------------------------------------
-
-    def to_oref0(self) -> dict[str, Any]:
-        """oref0 profile.json. Autotune only supports one ISF and one carb ratio,
-        so those are flattened to their time-weighted daily mean."""
-        isf = round(self.isf.time_weighted_mean(), 1)
-        cr = round(self.carb_ratio.time_weighted_mean(), 1)
-        basal = [
-            {"i": i, "start": f"{m // 60:02d}:{m % 60:02d}:00", "minutes": m, "rate": v}
-            for i, (m, v) in enumerate(self.basal.entries)
-        ]
-        return {
-            "dia": self.dia_hours,
-            "curve": "rapid-acting",
-            "useCustomPeakTime": False,
-            "insulinPeakTime": self.peak_minutes,
-            "basalprofile": basal,
-            "current_basal": basal[0]["rate"],
-            "max_basal": 4,
-            "max_daily_basal": max(v for _, v in self.basal.entries),
-            "isfProfile": {
-                "first": 1,
-                "units": "mg/dL",
-                "user_preferred_units": "mg/dL",
-                "sensitivities": [
-                    {"i": 0, "x": 0, "start": "00:00:00", "offset": 0, "endOffset": 1440, "sensitivity": isf}
-                ],
-            },
-            "sens": isf,
-            "carb_ratio": cr,
-            "carb_ratios": {"units": "grams", "schedule": [{"i": 0, "x": 0, "offset": 0, "start": "00:00:00", "ratio": cr, "r": cr}]},
-            "min_5m_carbimpact": 8,
-            "autosens_max": 1.2,
-            "autosens_min": 0.7,
-            "out_units": "mg/dL",
-            "timezone": self.timezone,
-        }
-
-    @classmethod
-    def from_oref0(cls, profile: dict[str, Any], *, name: str, timezone: str,
-                   carb_absorption_hours: float = DEFAULT_CARB_ABSORPTION_HOURS) -> TherapySettings:
-        basal = Schedule(tuple((int(b["minutes"]), float(b["rate"])) for b in profile["basalprofile"]))
-        isf = Schedule(tuple(
-            (int(s["offset"]), float(s["sensitivity"])) for s in profile["isfProfile"]["sensitivities"]
-        ))
-        return cls(
-            name=name,
-            basal=basal,
-            isf=isf,
-            carb_ratio=Schedule.constant(float(profile["carb_ratio"])),
-            dia_hours=float(profile["dia"]),
-            timezone=timezone,
-            peak_minutes=float(profile.get("insulinPeakTime") or DEFAULT_PEAK_MINUTES),
-            carb_absorption_hours=carb_absorption_hours,
         )
 
 

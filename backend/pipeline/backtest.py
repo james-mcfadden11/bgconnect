@@ -10,7 +10,7 @@ Usage:
 
 The dataset is built fresh in memory, and results are printed, not saved
 (ADR-002). The current pump profile is always included. Pass --settings for
-extra TherapySettings JSON files (e.g. autotune output) to compare against it.
+extra TherapySettings JSON files (e.g. hand-written alternatives) to compare against it.
 """
 
 from __future__ import annotations

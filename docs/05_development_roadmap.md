@@ -10,7 +10,7 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
    - ✓ Deleted `backend/data/`, the local health-data cache that broke ADR-002 (Dec 5).
    - ✓ Droplet maintenance: updates and reboot, old backups with secrets deleted (Dec 5).
 2. **Finish the modeling pipeline walkthrough, steps 2–6.**
-   - ADR-002 rework so nothing writes to disk: ✓ `dataset.py` and `backtest.py` (Dec 6); `autotune.py` still to do.
+   - ✓ ADR-002 rework so nothing writes to disk: `dataset.py` and `backtest.py` (Dec 6), and the dataset build checked end to end against Nightscout (Dec 7). Autotune was retired instead of reworked (Dec 7; reasons in `06_modeling_pipeline.md`).
    - ✓ Carbs live in the `carbs` field of `Combo Bolus` records (confirmed Dec 6).
    - ✓ Site Change settled (Dec 6): tconnectsync's `Site Change` events are cartridge changes. Site changes without a cartridge change aren't in Tandem's data at all, so site age and location come only from the app's annotations.
    - See `06_modeling_pipeline.md` and the latest `worklog/` entry.
@@ -22,7 +22,7 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
    - ✓ Host-Caddy cutover done by the GeoSports migration work (Dec 6), so nothing blocks the first deploy.
    - ✓ `deploy/` is now app-only: the Nightscout stack moved to its own repo (`~/Developer/nightscout`); the app's compose project, `.env.example` and `app.caddy` are in place (Dec 6).
    - ✓ First deploy: live at `app.bgconnect.io`, auto-deploying on push to `main` (Dec 6).
-   - Next: site change markers, data alerting. Garmin stays out of production for now.
+   - Next: site change markers, data alerting. Open item, not blocking: backfill past site changes with heuristics (see Milestone 1.7). Garmin stays out of production for now.
    - Annotations backup: a manual copy to the Mac once a month for now (see Recurring Reminders below). The automated fix stays in the backlog (D5).
 4. **Modeling.**
    - First, a forecaster that beats persistence.
@@ -32,6 +32,12 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
 Later: multi-user (Phase 2), the database on the Droplet (ADR-002 option 3), and Garmin history before Jun 1.
 
 ## Recurring Reminders
+
+### One-off, due Jan 7, 2027: stale files in `/root/nightscout` on the Droplet
+
+- Decide whether to delete `Caddyfile`, `Caddyfile.pre-repo-2026-11-14`, `docker-compose.yml.pre-step3` and `docker-compose.yml.pre-step6`. They are rollback copies from the Dec 6 host-Caddy cutover and the Nov 14 repo move. The live config is in `~/Developer/nightscout`.
+- Also there: one empty, unused anonymous Docker volume `d399b1a8…` (Feb 22). Keep `ca6de5b2…`, which belongs to the running mongo container.
+- Handy to do it alongside the Jan 6 annotations backup below.
 
 ### Monthly: copy the annotations database to the Mac
 
@@ -185,11 +191,12 @@ Goal: the app at `app.bgconnect.io`, usable from a phone by the user alone, so s
 
 - ✓ Manual annotation entry form, mobile-friendly (category, value, notes, timestamp), site location first (Dec 6, `#/log`; tested locally)
 - [ ] Site change markers on the timeline
+- [ ] Open item (Dec 7, not blocking): backfill past site changes with heuristics the user will provide. Site location can't be recovered, but the times of past site changes might be. Pump Site Change events alone aren't enough because they are cartridge fills. Do this only if it starts blocking more important work.
 - ✓ Production build: a two-stage backend image (stage 1 builds the Vite frontend; FastAPI serves it at `/` next to `/api`), with no source mount and no `--reload` (Dec 6, `deploy/app.Dockerfile`; built and tested locally)
 - ✓ Single-user login: backend-checked password, signed long-lived cookie, rate-limited login route (no accounts or registration; multi-user stays in Phase 2) (Dec 6; tested locally)
 - ✓ Annotations SQLite file on a persistent Droplet volume (Dec 6, `bgconnect_annotations-data`, started empty)
 - ✓ App compose project in `deploy/docker-compose.yml` (project `bgconnect`, run from `/root/bgconnect`, own `.env`), publishing `127.0.0.1:5001` only, annotations on the `bgconnect_annotations-data` volume (Dec 6)
-- ✓ `deploy/app.caddy` (`app.bgconnect.io` → `localhost:5001`), installed by each deploy through `install-caddy-site` (Dec 6). (`nightscout.caddy` lives in the nightscout repo now.) `deploy/Caddyfile` is obsolete.
+- ✓ `deploy/app.caddy` (`app.bgconnect.io` → `localhost:5001`), installed by each deploy through `install-caddy-site` (Dec 6). (`nightscout.caddy` lives in the nightscout repo now.) The obsolete `deploy/Caddyfile` is gone, and the old Docker Caddy volumes were removed from the Droplet (Dec 7).
 - ✓ First deploy (Dec 6, Actions run 47696059129): `.env` created on the Droplet, image pulled from GHCR, live at `https://app.bgconnect.io`
 - [ ] Monitor Droplet memory after deploying the app (434 MB free before it, about 250 MB after, with the app using about 65 MB; no swap; 70–110 MB free during the Nov 14 backfill); resize or add swap if needed (backlog H4)
 - ✓ Auto-deploy on push to `main` (Dec 6): GitHub Actions builds the image, pushes it to GHCR (public), deploys over SSH with this repo's own deploy key; `.env` stays on the Droplet. Kill switch: repo variable `DEPLOY_ENABLED`. See `~/Developer/droplet/DEPLOY.md`.

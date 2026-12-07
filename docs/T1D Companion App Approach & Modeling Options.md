@@ -14,6 +14,8 @@ Treat it as two problems running at different speeds, with an LLM layer on top.
 
 Start with autotune as the benchmark; a hybrid physiological + ML model is likely the best end state.
 
+> **Update (Dec 7, 2026):** autotune was retired. It tunes one ISF and one carb ratio, ignores context, and breaks across profile switches. Persistence and the pump-settings forecast are the baselines now. See `06_modeling_pipeline.md`.
+
 | Approach | What it is | Strengths | Weaknesses |
 | --- | --- | --- | --- |
 | Heuristic baseline (OpenAPS autotune) | Produces basal, ISF, and CR recommendations from Nightscout data | Already works with the existing Nightscout setup; gives every later model a benchmark | Heuristic, limited context (no activity/sleep) |

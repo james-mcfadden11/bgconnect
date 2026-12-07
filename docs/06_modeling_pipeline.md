@@ -1,11 +1,11 @@
 # Modeling Pipeline
 
-Offline pipeline for the approach in `T1D Companion App Approach & Modeling Options.md`: a clean 5-minute dataset, OpenAPS autotune, and a backtest harness that scores every forecaster the same way. Code lives in `backend/pipeline/`.
+Offline pipeline for the approach in `T1D Companion App Approach & Modeling Options.md`: a clean 5-minute dataset and a backtest harness that scores every forecaster the same way. Code lives in `backend/pipeline/`.
 
-> **Status (Dec 6, 2026):** ADR-002 rework done for `dataset.py` and `backtest.py`; `autotune.py` is still pending.
+> **Status (Dec 7, 2026):** ADR-002 rework done. Nothing in the pipeline writes to disk.
 > - `sources.py` fetches fresh and keeps data in memory.
-> - `dataset.py` builds the dataset in memory (`dataset.build()`); nothing is saved. `backtest.py` builds it the same way and prints its results.
-> - `backend/data/` and everything in it was deleted on Dec 5. `autotune.py` reads the deleted raw files, so it won't run until it's reworked.
+> - `dataset.py` builds the dataset in memory (`dataset.build()`); nothing is saved. Checked end to end against Nightscout on Dec 7. `backtest.py` builds it the same way and prints its results.
+> - Autotune was retired on Dec 7 (see "Autotune (retired)" below).
 > - The first results below are kept as a record.
 
 ## Setup
@@ -13,10 +13,9 @@ Offline pipeline for the approach in `T1D Companion App Approach & Modeling Opti
 ```bash
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-(cd autotune && npm install)        # pinned oref0 0.7.1, for autotune only
 ```
 
-Needs `NIGHTSCOUT_*` and `GARMIN_*` in `backend/.env`. Only autotune still writes to `backend/data/` (gitignored; it's personal health data), until its rework.
+Needs `NIGHTSCOUT_*` and `GARMIN_*` in `backend/.env`.
 
 ## Commands
 
@@ -24,10 +23,7 @@ Needs `NIGHTSCOUT_*` and `GARMIN_*` in `backend/.env`. Only autotune still write
 # 1. Build the dataset in memory and print its coverage (nothing is saved)
 .venv/bin/python -m pipeline.dataset --start 2026-02-21          # add --no-garmin to skip Garmin
 
-# 2. Autotune over a date range (local dates, inclusive)
-.venv/bin/python -m pipeline.autotune --start 2026-08-01 --end 2026-09-30
-
-# 3. Backtest: builds the dataset fresh, prints results. Pump settings and baselines are always included; add settings files to compare
+# 2. Backtest: builds the dataset fresh, prints results. Pump settings and baselines are always included; add settings files to compare
 .venv/bin/python -m pipeline.backtest --start 2026-02-21 --settings path/to/settings.json
 ```
 
@@ -59,15 +55,20 @@ A forecaster implements `fit(train_df)` and `predict(df, horizons)`, and may onl
 - `linear_trend_15m`: extrapolates the last 15 min.
 - `settings[...]`: oref0-style forecast from settings alone: BG falls by ISF × net insulin absorbed and rises by ISF/CR × carbs absorbed. Run with different settings, its error compares how well each set explains what happened. `pump:as_set` follows the profile timeline; the others use one fixed set for the whole period.
 
-## Autotune
+## Autotune (retired Dec 7, 2026)
 
-`pipeline/autotune.py` calls oref0's `autotune-prep` and `autotune-core` directly, one day at a time, rather than its shell wrapper (which needs GNU `date`). It adjusts the data so oref0 reads it correctly:
+`pipeline/autotune.py` ran oref0 0.7.1 autotune day by day. It was removed along with `backend/autotune/` (the pinned oref0 install) rather than reworked for ADR-002. The reasons:
+- **It doesn't serve the end goal.** It returns one ISF and one carb ratio for the whole day, has no notion of context (site, exercise, sleep), and tunes a single profile, so it says nothing about which profile to activate.
+- **Profile switches break it.** It measures everything against the profile that was running. Across a stretch with profile changes, its insulin baseline is wrong unless the history is cut at every switch.
+- **Control-IQ feedback biases it.** The loop corrects errors as they happen, so autotune tends to understate how far the settings are off.
+- **Reworking it cost too much.** oref0 only takes file paths, so keeping it meant a temporary directory or a Node wrapper, plus Node on the Droplet if it ever ran there.
 
-- **Tandem boluses arrive as `Combo Bolus`, which oref0 ignores.** Unfixed, autotune silently sees no bolus insulin. They're relabelled `Meal Bolus` / `Correction Bolus`.
-- Each day uses one CGM uploader (whichever has the most readings), avoiding double counting and covering the Jul 2–16 Dexcom Share outage.
-- Autotune only tunes one ISF and one carb ratio, so the pump's schedules are flattened to daily means as the starting point. oref0 also caps changes at +20% / −30% of the pump profile.
+What carries forward is the idea of a deviation: observed BG change minus what insulin and carbs predict. The dataset and the `settings[...]` forecaster already compute this in Python, and settings estimation (roadmap priority 4) builds on it. If a third-party baseline is needed later, autotune can come back from git history (last present in commit `8484256`).
 
-Each run writes `recommendations.md` and `settings.json` to `data/autotune/<start>_<end>/`.
+Notes from when it ran, for the record:
+- Tandem boluses arrive as `Combo Bolus`, which oref0 ignores. They had to be relabelled `Meal Bolus` / `Correction Bolus`, or autotune silently saw no bolus insulin.
+- It used one CGM uploader per day (whichever had the most readings), to avoid double counting.
+- oref0 caps changes at +20% / −30% of the pump profile.
 
 ## First results (Oct 31, 2026)
 

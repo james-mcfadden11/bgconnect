@@ -2,14 +2,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
-# Everything under data/ is personal health data and is gitignored.
-# ADR-002: dataset.py and backtest.py keep everything in memory. Only autotune.py
-# still uses these paths, until its rework.
-DATA_DIR = BACKEND_DIR / "data"
-RAW_DIR = DATA_DIR / "raw"
-AUTOTUNE_DIR = DATA_DIR / "autotune"
-
-OREF0_BIN = BACKEND_DIR / "autotune" / "node_modules" / ".bin"
+# ADR-002: the pipeline keeps all health data in memory and writes nothing to disk.
 
 USER_ID = "default"
 GRID = "5min"

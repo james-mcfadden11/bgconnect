@@ -1,8 +1,0 @@
-{
-  "name": "bgconnect-autotune",
-  "private": true,
-  "description": "Pinned oref0 install; pipeline/autotune.py calls its autotune-prep and autotune-core scripts.",
-  "dependencies": {
-    "oref0": "0.7.1"
-  }
-}

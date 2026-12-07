@@ -50,6 +50,7 @@ The offline modeling pipeline (`backend/pipeline/`) was first built with a local
 - `pipeline/sources.py` no longer writes to disk.
 - Still to rework: `dataset.py` (saves `dataset.parquet`), `autotune.py` (reads the old raw files, writes results to `data/autotune/`), and `backtest.py` (writes to `data/backtests/`).
 - The data that was in `backend/data/` was deleted on Dec 5, 2026. `autotune.py` reads raw files that no longer exist, so it won't run until it's reworked.
+- **Done (Dec 7, 2026):** `dataset.py` and `backtest.py` were reworked (Dec 6). `autotune.py` was retired rather than reworked, since oref0 only works on files (see `06_modeling_pipeline.md`). Nothing in the pipeline writes to disk now.
 
 **Planned:** a database on the DigitalOcean Droplet, next to Nightscout. This is the PostgreSQL future state above. It would also give Garmin data a permanent home, since Garmin is otherwise only reachable through an unofficial API and pulling months of it is slow and risks rate limits. Design it once the analysis shows which data and access patterns are needed.
 

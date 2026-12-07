@@ -26,7 +26,6 @@ on:
       - "backend/**"
       - "!backend/tests/**"
       - "!backend/pipeline/**"
-      - "!backend/autotune/**"
       - "frontend/**"
       - "deploy/app.Dockerfile"
       - "deploy/docker-compose.yml"

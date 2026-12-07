@@ -71,7 +71,7 @@ class SettingsForecaster:
     correct basal rates and no food BG is predicted flat. Only insulin and
     carbs logged up to t count; future doses and meals are unknown at t.
 
-    Running the same model with different settings (pump profile vs autotune)
+    Running the same model with different settings (pump profile vs alternatives)
     turns forecast error into a measure of how well each set of settings
     explains what actually happened.
     """

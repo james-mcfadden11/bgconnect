@@ -1,7 +1,7 @@
 """Insulin and carb action curves, and causal convolution on the 5-minute grid.
 
 The insulin curve is oref0's exponential model (lib/iob/calculate.js), so IOB
-here matches what OpenAPS/autotune compute from the same doses.
+here matches what OpenAPS computes from the same doses.
 """
 
 import numpy as np

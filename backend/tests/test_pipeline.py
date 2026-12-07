@@ -5,7 +5,6 @@ import pandas as pd
 import pytest
 
 from pipeline import insulin
-from pipeline.autotune import prepare_treatments, single_source
 from pipeline.backtest import assert_causal, monthly_folds, run_backtest
 from pipeline.dataset import basal_delivered, bin_events, glucose_frame, hours_since, make_grid
 from pipeline.forecasters import LinearTrend, Persistence, SettingsForecaster
@@ -126,11 +125,6 @@ class TestSettings:
     def test_time_weighted_mean(self):
         assert Schedule(((0, 10), (720, 20))).time_weighted_mean() == 15
 
-    def test_oref0_round_trip_keeps_basal(self):
-        s = settings()
-        back = TherapySettings.from_oref0(s.to_oref0(), name="x", timezone=TZ)
-        assert back.basal == s.basal and back.isf == s.isf
-
     def test_json_round_trip(self):
         s = settings(notes={"nightscout_start": "2026-01-01T00:00:00Z"})
         assert TherapySettings.from_dict(s.to_dict()) == s
@@ -212,22 +206,3 @@ class TestBacktest:
         assert (n.nunique() == 1).all()
         assert set(result.summary["horizon"]) == {30, 60, 120}
 
-
-# -----------------------------------------------------------------------------
-# Autotune input preparation
-# -----------------------------------------------------------------------------
-
-
-class TestAutotunePrep:
-    def test_combo_bolus_relabelled_and_sorted_newest_first(self):
-        out = prepare_treatments([
-            {"eventType": "Combo Bolus", "insulin": 2, "carbs": 30, "created_at": "2026-09-01T10:00:00Z"},
-            {"eventType": "Combo Bolus", "insulin": 1, "carbs": None, "created_at": "2026-09-01T12:00:00Z"},
-            {"eventType": "Temp Basal", "rate": 0.5, "created_at": "2026-09-01T11:00:00Z"},
-        ])
-        assert [t["eventType"] for t in out] == ["Correction Bolus", "Temp Basal", "Meal Bolus"]
-
-    def test_single_source_picks_busiest_uploader(self):
-        rows = [{"device": "a", "sgv": 100, "date": i} for i in range(3)] + [{"device": "b", "sgv": 100, "date": 9}]
-        out = single_source(rows)
-        assert {r["device"] for r in out} == {"a"} and [r["date"] for r in out] == [2, 1, 0]
