@@ -151,7 +151,10 @@ class ProfileTimeline:
     name = "pump:as_set"
 
     def __init__(self, profile_docs: list[dict[str, Any]]) -> None:
-        self._init(sorted((TherapySettings.from_nightscout(d) for d in profile_docs),
+        # Nightscout's own placeholder profile is dated at the Unix epoch (1970)
+        # and isn't a real pump setting, so it's left out.
+        real = [d for d in profile_docs if pd.Timestamp(d["startDate"]).year >= 2000]
+        self._init(sorted((TherapySettings.from_nightscout(d) for d in real),
                           key=lambda s: pd.Timestamp(s.notes["nightscout_start"])))
 
     @classmethod

@@ -216,7 +216,7 @@ Site location can only be logged at the time of a site change, from a phone, so 
 ### Decision
 1. **Login:** one password, checked by the backend. It lives in `.env` on the Droplet. A successful login sets a long-lived, signed, HttpOnly cookie so the phone stays logged in. The login route is rate-limited. No accounts or registration.
 2. **Droplet size:** stay on the $6 plan with no swap. Watch memory once the app is deployed, and resize or add a swap file only if it gets tight.
-3. **Annotation storage:** SQLite, as already implemented in `backend/db/` (consistent with ADR-002). In production the file lives on a persistent Docker volume. Site-location annotations are the record of site changes on their own. *(Dec 6 update: they were going to be matched to pump Site Change events, but those are cartridge fills, and site changes without a cartridge change aren't in Tandem's data at all.)*
+3. **Annotation storage:** SQLite, as already implemented in `backend/db/` (consistent with ADR-002). In production the file lives on a persistent Docker volume. Site-location annotations are the record of site changes on their own. *(Dec 6 update: they were going to be matched to pump Site Change events, but those are cartridge fills, and site changes without a cartridge change aren't in Tandem's data at all.)* *(Dec 7 correction: Tandem does log cannula fills, and 41 reached Nightscout as `Cannula Filled` Site Change records. They don't mark every site change, so annotations stay the record; cannula fills may help backfill past ones.)*
 
 ### Rationale
 - Backend password: no dependency on Cloudflare proxy settings, no bypass route through the Droplet's IP, and Phase 2's login builds on it.

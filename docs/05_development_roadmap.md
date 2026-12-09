@@ -12,7 +12,11 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
 2. **Finish the modeling pipeline walkthrough, steps 2–6.**
    - ✓ ADR-002 rework so nothing writes to disk: `dataset.py` and `backtest.py` (Dec 6), and the dataset build checked end to end against Nightscout (Dec 7). Autotune was retired instead of reworked (Dec 7; reasons in `06_modeling_pipeline.md`).
    - ✓ Carbs live in the `carbs` field of `Combo Bolus` records (confirmed Dec 6).
-   - ✓ Site Change settled (Dec 6): tconnectsync's `Site Change` events are cartridge changes. Site changes without a cartridge change aren't in Tandem's data at all, so site age and location come only from the app's annotations.
+   - ✓ Site Change settled (Dec 6): tconnectsync's `Site Change` events are cartridge changes. Site changes without a cartridge change aren't in Tandem's data at all, so site age and location come only from the app's annotations. Correction (Dec 7): Nightscout also holds 41 `Cannula Filled` records since Dec 2025, next to 116 `Tubing Filled` (`Cartridge Filled` records are lost because Nightscout keeps one record per timestamp and type, and they share the tubing fill's time). A cannula fill may mark a site change, but not every one: there's none near the logged site changes of Dec 2 and Dec 5. Input for the site-change backfill.
+   - ✓ Step 3, insulin curve (Dec 7): Humalog, 75-min peak, DIA 5 h (forced by Tandem). Extended boluses are now spread over their duration.
+   - ✓ Step 4, settings (Dec 7): the dataset relies on delivered insulin only. Profile-derived columns were removed; `profile_name` is kept as approximate context, and `basal_reason` was added.
+   - ✓ Step 5, autotune: retired (Dec 7).
+   - ✓ Step 6, backtest: harness updated (Dec 7: per-source data lags, a fixed-profile reference model). Pump lag measured (Dec 8): median 45 min, p95 77 min; Share CGM is real time. Run on real data, Dec 8, 2025 → now, at no lag (Dec 8): nothing beats persistence yet (RMSE 28.9 / 42.7 / 55.2 mg/dL at 30 / 60 / 120 min). Two oddities checked or open: the linear-trend model's large errors (Dec 8: not a data bug; a 15-min slope barely predicts 30+ min ahead, and CGM compression lows add sudden spikes), and the settings model's low bias (open). Dataset now uses Share first for CGM, and flags compression lows (`cgm_artifact`, thresholds in `pipeline/config.py`), which the backtest doesn't score. Results in the Dec 8 worklog.
    - See `06_modeling_pipeline.md` and the latest `worklog/` entry.
 3. **Personal hosting and annotations (Milestone 1.7), alongside 2.**
    - Site location can only be logged as it happens, from a phone. Every unlogged site change is lost for the site-location analysis, so this runs in parallel rather than after.
@@ -28,6 +32,9 @@ The aim is an advisory tool for the user's own diabetes management: real ISF, ca
    - First, a forecaster that beats persistence.
    - Then settings estimation that accounts for Control-IQ feedback, and the profile recommendation.
    - The LLM layer comes last.
+   - **End state (set Dec 7, 2026): 2–3 models running side by side in real time, each giving its own recommendation.** The user picks which one to follow, moment to moment. Every recommendation, and the user's choice, is logged so each model's accuracy can be assessed and refined over time.
+   - **One of those models is an LLM (Claude).** It reads reports generated from the data, not raw CGM streams, plus heuristics the user provides, and gives its own recommendation. This changes the LLM's role: it's a recommender alongside the others, not only an interpretation layer on top.
+   - Decisions for later, not now: where the models run in real time (the $6 Droplet's memory is tight), what the reports contain, how the heuristics are written down, the API cost, and whether health-data reports may be sent to an LLM API (ADR-002 is about storage, but the same privacy concern applies).
 
 Later: multi-user (Phase 2), the database on the Droplet (ADR-002 option 3), and Garmin history before Jun 1.
 
@@ -191,7 +198,10 @@ Goal: the app at `app.bgconnect.io`, usable from a phone by the user alone, so s
 
 - ✓ Manual annotation entry form, mobile-friendly (category, value, notes, timestamp), site location first (Dec 6, `#/log`; tested locally)
 - [ ] Site change markers on the timeline
-- [ ] Open item (Dec 7, not blocking): backfill past site changes with heuristics the user will provide. Site location can't be recovered, but the times of past site changes might be. Pump Site Change events alone aren't enough because they are cartridge fills. Do this only if it starts blocking more important work.
+- [ ] Open item (Dec 7, not blocking): backfill past site changes with heuristics the user will provide. Site location can't be recovered, but the times of past site changes might be. Pump Site Change events alone aren't enough: most are tubing fills. The 41 `Cannula Filled` records (Dec 7 finding) are a candidate signal, but they miss at least the Dec 2 and Dec 5 site changes. Do this only if it starts blocking more important work.
+  - The user's heuristics (Dec 7): a cannula fill is logged only when cartridge and site change together. A site change without a cartridge change usually gets a manual 0.7 U bolus. Changes happen every 3 days, about 95% at night (8–11 PM ET), otherwise mornings (7–10 AM), with occasional exceptions to handle by hand.
+  - First test (Dec 7, Dec 2025 → now): 130 candidates (41 cannula fills, 89 manual 0.7 U boluses with no carbs, mostly "Standard Bolus (Override)"). Both logged site changes match a 0.7 U bolus (Dec 2 22:00 vs logged 22:16; Dec 5 22:21 vs 22:16). Recent candidates are spaced about 3 days apart, with a few extras (e.g. Dec 6 11:02, half a day after a real one). Only 61% of candidates fall at 8–11 PM, so the time window and the 3-day cadence are needed to filter them.
+  - Review under way (Dec 8). Rules v3: 103 changes (43 confirmed, 60 likely). Decided: the pairs rule (a 0.7 U bolus the evening before a cannula fill is the change), G1, Jan 4, G2, and the rules for gaps of about 6 and 9 days. Open: the near-48 h boluses, G3 and mid-March (a BG over 250 mg/dL check), and the clock time for inferred changes. Then a check of the user's paper planner. Results go into the annotations table with a new `source` column. Details in `docs/worklog/2026-12-08.md`.
 - ✓ Production build: a two-stage backend image (stage 1 builds the Vite frontend; FastAPI serves it at `/` next to `/api`), with no source mount and no `--reload` (Dec 6, `deploy/app.Dockerfile`; built and tested locally)
 - ✓ Single-user login: backend-checked password, signed long-lived cookie, rate-limited login route (no accounts or registration; multi-user stays in Phase 2) (Dec 6; tested locally)
 - ✓ Annotations SQLite file on a persistent Droplet volume (Dec 6, `bgconnect_annotations-data`, started empty)
